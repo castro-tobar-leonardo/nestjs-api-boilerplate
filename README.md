@@ -1,72 +1,72 @@
 # NestJS API Boilerplate
 
-Boilerplate en NestJS (Node 24, TypeScript CJS) orientado a mostrar arquitectura en capas, seguridad JWT global, integración HTTP externa, persistencia opcional con Mongoose, auditoría desacoplada vía KafkaJS y Swagger.
+NestJS boilerplate (Node 24, TypeScript CJS) designed to demonstrate layered architecture, global JWT security, external HTTP integration, optional Mongoose persistence, decoupled auditing via KafkaJS, and Swagger.
 
-## Arquitectura
+## Architecture
 
-### Flujo estándar por petición HTTP
+### Standard HTTP Request Flow
 
 ```mermaid
 flowchart LR
     Client --> HelmetCORS[Helmet + CORS]
-    HelmetCORS --> Guard[JwtAuthGuard global]
+    HelmetCORS --> Guard[Global JwtAuthGuard]
     Guard --> Interceptor[KafkaAuditInterceptor]
     Interceptor --> Controller
     Controller --> Handler
     Handler --> Service
-    Service --> ExternalAPI[API externa / MongoDB]
+    Service --> ExternalAPI[External API / MongoDB]
     Interceptor -. best-effort .-> Kafka[KafkaProducerService mock/broker]
     Controller --> Filter[AllExceptionsFilter]
     Handler --> Filter
     Service --> Filter
 ```
 
-### Estructura de directorios
+### Directory Structure
 
 ```text
 src/
-├── config/                    # Esquema y validación de entorno (class-validator)
+├── config/                    # Environment schema and validation (class-validator)
 ├── common/
 │   ├── filters/               # AllExceptionsFilter
 │   ├── interceptors/          # KafkaAuditInterceptor
-│   ├── kafka/                 # KafkaModule, KafkaProducerService, contratos
+│   ├── kafka/                 # KafkaModule, KafkaProducerService, contracts
 │   └── logger/                # LoggerService
 └── components/
     ├── health/                # GET /health (@Public)
     ├── auth/                  # POST /auth/login (@Public), JWT strategy/guard
-    ├── external-posts/        # GET /external-posts/:id (HTTP + formateo/ofuscación)
+    ├── external-posts/        # GET /external-posts/:id (HTTP + formatting/obfuscation)
     └── items/                 # POST /items, GET /items, GET /items/:id (Mongoose)
 ```
 
-## Decisiones de diseño
+## Design Decisions
 
-- **Capas estrictas (`Controller → Handler → Service`):** el controlador maneja transporte/pipes; el handler orquesta casos de uso y transformaciones; el servicio encapsula IO (HTTP o Mongoose). Evita lógica de negocio en controladores y acoplamientos directos.
-- **Auth JWT vía `APP_GUARD` + `@Public()`:** protege por defecto todo el API. Reduce el riesgo de olvidar guards en rutas nuevas; las excepciones explícitas se marcan con metadata.
-- **Emisión JWT local sin refresh tokens:** simplifica el alcance del boilerplate. En entornos corporativos esto suele delegarse a un IdP externo o flujo de refresh con rotación.
-- **Mongoose condicional por env (`MONGO_ENABLED`):** permite levantar el servicio sin broker de BD activo para pruebas rápidas o demos. Si se activa en `true`, `MongooseModule.forRootAsync` y `ItemsModule` entran al grafo.
-- **Kafka en modo mock con `kafkajs` tipado:** el cliente y el ciclo de vida están cableados, pero `publishAuditEvent()` comenta `producer.send()` y retorna un resultado mock. El interceptor ejecuta la publicación de forma *best-effort* (`void` + `try/catch` interno) para no impactar latencia ni tumbar respuestas HTTP.
-- **Validación fail-fast al arranque:** `ConfigModule.forRoot({ validate })` con `class-validator` aborta el bootstrap si faltan variables críticas o tienen formato inválido.
-- **Errores uniformes (`AllExceptionsFilter`):** normaliza `HttpException` y fallos no controlados al mismo JSON; oculta detalles internos en producción.
+- **Strict Layers (`Controller → Handler → Service`):** the controller handles transport/pipes; the handler orchestrates use cases and transformations; the service encapsulates I/O (HTTP or Mongoose). Prevents business logic in controllers and direct coupling.
+- **JWT Auth via `APP_GUARD` + `@Public()`:** protects the entire API by default. Reduces the risk of forgetting guards on new routes; explicit exceptions are marked with metadata.
+- **Local JWT issuance without refresh tokens:** simplifies the boilerplate scope. In enterprise environments this is typically delegated to an external IdP or a rotating refresh flow.
+- **Conditional Mongoose via env (`MONGO_ENABLED`):** allows running the service without an active database broker for quick tests or demos. When set to `true`, `MongooseModule.forRootAsync` and `ItemsModule` are included in the graph.
+- **Kafka in mock mode with typed `kafkajs`:** the client and lifecycle are wired up, while `publishAuditEvent()` comments out `producer.send()` and returns a mock result. The interceptor executes publication on a *best-effort* basis (`void` + internal `try/catch`) so it does not impact latency or break HTTP responses.
+- **Fail-fast startup validation:** `ConfigModule.forRoot({ validate })` with `class-validator` aborts bootstrap if critical variables are missing or invalid.
+- **Uniform errors (`AllExceptionsFilter`):** normalizes `HttpException` and unhandled failures to the same JSON shape; hides internal details in production.
 
-## Variables de entorno
+## Environment Variables
 
-| Variable | Descripción | Requerida | Valor por defecto |
+| Variable | Description | Required | Default |
 | :--- | :--- | :---: | :--- |
-| `NODE_ENV` | Entorno de ejecución (`development`, `production`, `test`) | Sí | `development` |
-| `PORT` | Puerto HTTP del servidor | Sí | `3000` |
-| `SERVICE_NAME` | Identificador del servicio en logs, Swagger y eventos Kafka | Sí | `nestjs-api-boilerplate` |
-| `JWT_SECRET` | Clave de firma JWT (mín. 16 caracteres) | Sí | — |
-| `JWT_EXPIRES_IN` | TTL del token JWT | Sí | `1h` |
-| `MONGO_ENABLED` | Habilita conexión Mongoose y `ItemsModule` (`true`/`false`) | No | `false` |
-| `MONGO_URI` | Connection string de MongoDB | Solo si `MONGO_ENABLED=true` | — |
-| `KAFKA_BROKERS` | Lista de brokers separada por coma | No | `localhost:9092` |
-| `KAFKA_CLIENT_ID` | `clientId` de KafkaJS | No | `nestjs-api-boilerplate` |
-| `KAFKA_AUDIT_TOPIC` | Topic destino para eventos de auditoría | No | `api.audit.events` |
-| `CORS_ORIGINS` | Orígenes permitidos separados por coma | No | `http://localhost:3000,http://localhost:4200` |
-| `SWAGGER_ENABLED` | Expone o desactiva OpenAPI UI (`true`/`false`) | No | `true` |
-| `SWAGGER_PATH` | Ruta base de Swagger | No | `api/docs` |
+| `NODE_ENV` | Runtime environment (`development`, `production`, `test`) | Yes | `development` |
+| `PORT` | HTTP server port | Yes | `3000` |
+| `SERVICE_NAME` | Service identifier in logs, Swagger, and Kafka events | Yes | `nestjs-api-boilerplate` |
+| `JWT_SECRET` | JWT signing key (min. 16 characters) | Yes | — |
+| `JWT_EXPIRES_IN` | JWT token TTL | Yes | `1h` |
+| `MONGO_ENABLED` | Enables Mongoose connection and `ItemsModule` (`true`/`false`) | No | `false` |
+| `MONGO_URI` | MongoDB connection string | Only if `MONGO_ENABLED=true` | — |
+| `KAFKA_BROKERS` | Comma-separated broker list | No | `localhost:9092` |
+| `KAFKA_CLIENT_ID` | KafkaJS `clientId` | No | `nestjs-api-boilerplate` |
+| `KAFKA_AUDIT_TOPIC` | Target topic for audit events | No | `api.audit.events` |
+| `CORS_ORIGINS` | Comma-separated allowed origins | No | `http://localhost:3000,http://localhost:4200` |
+| `SWAGGER_ENABLED` | Exposes or disables OpenAPI UI (`true`/`false`) | No | `true` |
+| `SWAGGER_PATH` | Swagger base path | No | `api/docs` |
 
-## Levantar el proyecto
+## Running the Project
 
 ```bash
 npm install
@@ -74,9 +74,9 @@ cp .env.example .env
 npm run start:dev
 ```
 
-## Endpoints y pruebas rápidas
+## Endpoints and Quick Checks
 
-### Login (público)
+### Login (public)
 
 ```bash
 curl -i -X POST http://localhost:3000/auth/login \
@@ -87,48 +87,48 @@ curl -i -X POST http://localhost:3000/auth/login \
   }'
 ```
 
-### Health (público)
+### Health (public)
 
 ```bash
 curl -i http://localhost:3000/health
 ```
 
-### Endpoint HTTP externo (protegido)
+### External HTTP Endpoint (protected)
 
 ```bash
 curl -i http://localhost:3000/external-posts/1 \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
-### Items / Mongoose (protegido, requiere `MONGO_ENABLED=true`)
+### Items / Mongoose (protected, requires `MONGO_ENABLED=true`)
 
-**Crear item:**
+**Create item:**
 
 ```bash
 curl -i -X POST http://localhost:3000/items \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Item prueba",
+    "name": "Sample item",
     "category": "demo"
   }'
 ```
 
-**Listar items:**
+**List items:**
 
 ```bash
 curl -i http://localhost:3000/items \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
-**Obtener item por ID:**
+**Get item by ID:**
 
 ```bash
 curl -i http://localhost:3000/items/<OBJECT_ID> \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
-## Scripts útiles
+## Useful Scripts
 
 ```bash
 npm run build
